@@ -1,0 +1,15 @@
+config.json
+.env
+.env.local
+env
+bin
+cache.lastip
+*.log
+.DS_Store
+.vscode/
+*.swp
+*.swo
+*.txt
+build/
+.qwen/
+.claude/
