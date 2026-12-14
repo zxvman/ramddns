@@ -21,9 +21,11 @@ import (
 	"ramddns/internal/log"
 )
 
-// RunProbe is the __probe child. It is the only place that calls netns.Set.
-// Address discovery stays on this thread. HTTP dials setns their own thread
-// before creating a socket, because net/http resolves and connects elsewhere.
+// RunProbe is the __probe child entry. netns.Set is called only inside the
+// probe child: here for address discovery and in the dial helpers below, which
+// setns each socket-creating thread because net/http resolves and connects
+// elsewhere. The parent process never calls netns.Set.
+// Address discovery stays on this locked thread.
 func RunProbe(netnsName, iface string, urls []string) int {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

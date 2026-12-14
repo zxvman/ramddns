@@ -51,9 +51,9 @@ type Config struct {
 }
 
 type fileConfig struct {
-	General *fileGeneral          `json:"general"`
+	General *fileGeneral           `json:"general"`
 	Service map[string]fileService `json:"service"`
-	Apply   []fileApply           `json:"apply"`
+	Apply   []fileApply            `json:"apply"`
 }
 
 type fileGeneral struct {
