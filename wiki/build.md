@@ -11,4 +11,4 @@
 GOOS=freebsd GOARCH=amd64 go build -o build/ramddns ./cmd/ramddns
 ```
 
-[返回文档目录](README.md)
+[返回文档目录](catalog.md)

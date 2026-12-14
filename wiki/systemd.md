@@ -79,4 +79,4 @@ WantedBy=timers.target
 
 日志在 stdout。systemd 下用 `journalctl -u ramddns.service` 查看。
 
-[返回文档目录](README.md)
+[返回文档目录](catalog.md)
