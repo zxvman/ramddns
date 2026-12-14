@@ -97,12 +97,13 @@ var runCmd = &cobra.Command{
 
 		cacheFilePath := config.GetCacheFilePath(absConfigFile, dirPath)
 		ipCache := config.LoadSourceIPCache(cacheFilePath, config.SourceIDs(cfg.Sources), origCount)
+		refreshCache := config.LoadRefreshCache(config.GetRefreshCacheFilePath(cacheFilePath))
 
 		exitCode := 0
 		sourceOK := 0
 		sourceFail := 0
 		for _, src := range cfg.Sources {
-			code := runSource(ctx, cfg, src, cacheFilePath, &ipCache, ignoreCache)
+			code := runSource(ctx, cfg, src, cacheFilePath, &ipCache, refreshCache, ignoreCache)
 			if code == 0 {
 				sourceOK++
 				continue
@@ -125,7 +126,7 @@ var runCmd = &cobra.Command{
 	},
 }
 
-func runSource(ctx context.Context, cfg *config.Config, src config.IPSource, cacheFilePath string, ipCache *config.SourceIPCache, ignoreCache bool) int {
+func runSource(ctx context.Context, cfg *config.Config, src config.IPSource, cacheFilePath string, ipCache *config.SourceIPCache, refreshCache *config.RefreshCache, ignoreCache bool) int {
 	recs := config.RecordsForSource(cfg, src.ID)
 	if len(recs) == 0 {
 		log.Error("no records for source", "source", src.ID)
@@ -144,13 +145,20 @@ func runSource(ctx context.Context, cfg *config.Config, src config.IPSource, cac
 	log.Info("Current IPv6 address", "source", src.ID, "ip", currentIP)
 
 	lastIP := ipCache.Get(src.ID)
-	if !ignoreCache {
-		if lastIP != "" && lastIP == currentIP {
-			log.Success("Done: IPv6 is unchanged, DNS update skipped", "source", src.ID, "ip", currentIP)
-			return 0
-		} else if lastIP != "" {
-			log.Info("IP changed", "source", src.ID, "from", lastIP, "to", currentIP)
+	now := time.Now().Unix()
+	lastSuccess, hasLastSuccess := refreshCache.Get(src.ID)
+	if config.ShouldSkipUpdate(ignoreCache, lastIP, currentIP, lastSuccess, hasLastSuccess, now) {
+		log.Success("Done: IPv6 is unchanged, DNS update skipped", "source", src.ID, "ip", currentIP)
+		return 0
+	}
+	if !ignoreCache && lastIP != "" && lastIP == currentIP {
+		elapsed := "never"
+		if hasLastSuccess && now >= lastSuccess {
+			elapsed = formatElapsed(now - lastSuccess)
 		}
+		log.Info("Force refresh due, bypassing cache", "source", src.ID, "elapsed", elapsed, "interval", "6h")
+	} else if !ignoreCache && lastIP != "" {
+		log.Info("IP changed", "source", src.ID, "from", lastIP, "to", currentIP)
 	}
 
 	successCount, failCount := updateRecords(ctx, cfg, recs, currentIP, cacheFilePath)
@@ -159,15 +167,33 @@ func runSource(ctx context.Context, cfg *config.Config, src config.IPSource, cac
 	} else {
 		log.Error("Done: records updated", "source", src.ID, "updated", successCount, "failed", failCount)
 	}
-	if !ignoreCache && successCount > 0 && lastIP != currentIP {
+	if !ignoreCache && failCount == 0 && successCount > 0 {
 		if err := ipCache.Put(src.ID, currentIP); err != nil {
 			log.Warning("Failed to write IP to cache", "err", err)
+		}
+		if err := refreshCache.Put(src.ID, time.Now().Unix()); err != nil {
+			log.Warning("Failed to write refresh cache", "err", err)
 		}
 	}
 	if failCount > 0 {
 		return 1
 	}
 	return 0
+}
+
+func formatElapsed(seconds int64) string {
+	if seconds < 0 {
+		seconds = 0
+	}
+	hours := seconds / 3600
+	minutes := (seconds % 3600) / 60
+	if hours > 0 {
+		return fmt.Sprintf("%dh%dm", hours, minutes)
+	}
+	if minutes > 0 {
+		return fmt.Sprintf("%dm", minutes)
+	}
+	return fmt.Sprintf("%ds", seconds)
 }
 
 // getCurrentIP gets the current IPv6 address.
